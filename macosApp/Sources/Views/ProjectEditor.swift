@@ -101,7 +101,7 @@ struct ProjectEditor: View {
                 }
             }
             HStack {
-                Image(systemName: "tag").foregroundStyle(project.tint)
+                Image(nsImage: ProjectDot.image(project.tint, selected: false))
                 Text(trimmed.isEmpty ? "Project name" : trimmed).lineLimit(1)
                 Spacer()
                 if favorite { Image(systemName: "star.fill").foregroundStyle(.orange) }

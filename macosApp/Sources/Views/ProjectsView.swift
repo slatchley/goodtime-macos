@@ -96,7 +96,7 @@ struct ProjectsView: View {
         let locked = selected && model.state?.idle != true
         return HStack(spacing: 12) {
             handle(project)
-            Image(systemName: "tag").font(.title3.weight(.medium)).foregroundStyle(project.tint)
+            Image(nsImage: ProjectDot.image(project.tint, selected: false))
             Text(project.name).lineLimit(1)
             if selected {
                 Image(systemName: locked ? "lock.fill" : "checkmark").foregroundStyle(.secondary)
