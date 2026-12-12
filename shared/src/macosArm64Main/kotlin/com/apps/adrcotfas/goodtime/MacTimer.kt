@@ -19,6 +19,8 @@ package com.apps.adrcotfas.goodtime
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.StaticConfig
 import com.apps.adrcotfas.goodtime.bl.BreakBudgetManager
@@ -120,7 +122,6 @@ class MacTimer(
             TimerStateRestoration(settings, clock, log),
         )
 
-    private val importLock = Mutex()
     private val commandLock = Mutex()
     private val history =
         flow {
@@ -134,7 +135,8 @@ class MacTimer(
             val date = localDateLabel(now)
             // Include a full extra day for time-zone and daylight saving transitions.
             repository.selectSessionsAfter(now - 8L * 86_400_000).map { sessions ->
-                date to focusWeek(sessions, today, zone)
+                // Archiving hides a project from selection, not from Mac statistics.
+                date to focusWeek(sessions, today, zone, includeArchived = true)
             }
         }
 
@@ -218,12 +220,103 @@ class MacTimer(
         scope.launch { libraryFlow(repository).collect(onChange) }
     }
 
-    fun selectProject(name: String) = command {
-        if (!validProject(name) || timer.timerData.value.runtime.state != TimerState.RESET) return@command
+    private suspend fun activate(name: String) {
         val label = name.labelName()
-        if (name.isNotEmpty()) repository.insertLabel(Label(name = label))
         settings.update { it.copy(labelName = label) }
         timer.timerData.first { it.getLabelName() == label }
+    }
+
+    fun selectProject(name: String) = command {
+        if (timer.timerData.value.runtime.state != TimerState.RESET) return@command
+        if (repository.selectLabelByName(name.labelName()).first()?.isArchived == false) activate(name)
+    }
+
+    private fun projectCommand(
+        callback: (String?) -> Unit,
+        action: suspend (List<Label>) -> Unit,
+    ) = command {
+        val error = try {
+            action(repository.selectAllLabels().first().orderedProjects())
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            error.message ?: "Could not update projects."
+        }
+        callback(error)
+    }
+
+    private fun requireIdleIfSelected(name: String): Boolean {
+        val data = timer.timerData.value
+        val selected = data.getLabelName() == name
+        require(!selected || data.runtime.state == TimerState.RESET) { "Reset the timer before changing its project." }
+        return selected
+    }
+
+    fun saveProject(
+        original: String?,
+        project: MacProject,
+        select: Boolean,
+        callback: (String?) -> Unit,
+    ) = projectCommand(callback) { labels ->
+        val name = project.name.canonicalName()
+        require(project.valid() && project.copy(name = name).valid()) { "Enter a valid project name of up to 32 characters." }
+        require(labels.none { it.name != original && it.name.canonicalName() == name }) { "This project already exists." }
+        val old = original?.let { key -> requireNotNull(labels.find { it.name == key }) { "Project no longer exists." } }
+        val selected = original != null && requireIdleIfSelected(original)
+        require(!select || (!project.archived && timer.timerData.value.runtime.state == TimerState.RESET)) { "Reset the timer first." }
+        // Switch away before a rename so the engine never observes a missing selected label.
+        if (selected && (original != name || project.archived)) activate("")
+        database.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                if (old == null) {
+                    val order = labels.size.projectOrder(project.favorite)
+                    repository.insertLabel(Label(name, project.colorIndex, order, isArchived = project.archived))
+                } else {
+                    repository.updateLabel(old.name, old.copy(name = name, colorIndex = project.colorIndex))
+                    if (old.isArchived != project.archived) repository.updateLabelIsArchived(name, project.archived)
+                }
+                val positions = labels.mapIndexedNotNull { i, label ->
+                    val key = if (label == old) name else label.name
+                    val order = i.projectOrder(if (label == old) project.favorite else label.orderIndex < 0)
+                    if (order == label.orderIndex) null else key to order
+                }
+                repository.bulkUpdateLabelOrderIndex(positions)
+            }
+        }
+        if (select || (selected && !project.archived)) activate(name)
+    }
+
+    fun reorderProjects(
+        names: List<String>,
+        callback: (String?) -> Unit,
+    ) = projectCommand(callback) { labels ->
+        val byName = labels.associateBy { it.name }
+        require(names.size == labels.size && names.toSet() == byName.keys) { "Projects changed. Try again." }
+        repository.bulkUpdateLabelOrderIndex(names.mapIndexed { i, name -> name to i.projectOrder(byName.getValue(name).orderIndex < 0) })
+    }
+
+    // Empty destination keeps sessions under No project. Only null deletes sessions.
+    fun removeProject(
+        name: String,
+        destination: String?,
+        callback: (String?) -> Unit,
+    ) = projectCommand(callback) { labels ->
+        require(labels.any { it.name == name }) { "Project no longer exists." }
+        require(destination.isNullOrEmpty() || labels.any { it.name == destination && !it.isArchived && it.name != name }) {
+            "Choose another active project."
+        }
+        if (requireIdleIfSelected(name)) activate("")
+        database.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                if (destination == null) {
+                    database.sessionsDao().deleteExcept(emptyList(), listOf(name), true)
+                } else {
+                    database.sessionsDao().updateLabelByIdsExcept(destination.labelName(), emptyList(), listOf(name), true)
+                }
+                repository.deleteLabel(name)
+            }
+        }
     }
 
     fun setProfile(
@@ -241,7 +334,7 @@ class MacTimer(
     fun exportLibrary(callback: (json: String?, error: String?) -> Unit) {
         scope.launch {
             val json = try {
-                libraryFlow(repository).first().encode()
+                commandLock.withLock { libraryFlow(repository).first() }.encode()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -258,7 +351,13 @@ class MacTimer(
     ) {
         scope.launch {
             val result = try {
-                importLock.withLock { database.mergeLibrary(json, libraryFlow(repository).first()) }
+                commandLock.withLock {
+                    timer.awaitReady()
+                    if (timer.timerData.value.runtime.state != TimerState.RESET) {
+                        return@withLock "Reset the timer before importing."
+                    }
+                    database.mergeLibrary(json, libraryFlow(repository).first())
+                }
             } catch (error: IllegalArgumentException) {
                 "Invalid Goodtime archive. No data imported."
             } catch (error: CancellationException) {

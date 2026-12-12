@@ -21,6 +21,7 @@ struct SettingsButton: View {
 
 struct Preferences: View {
     @ObservedObject var model: TimerModel
+    @Environment(\.openWindow) private var openWindow
     @State private var login = SMAppService.mainApp.status
     @State private var loginError: String?
 
@@ -28,6 +29,13 @@ struct Preferences: View {
         TabView {
             general.tabItem { Label("General", systemImage: "gearshape") }
             timer.tabItem { Label("Timer", systemImage: "timer") }
+            Form {
+                Section("Projects") {
+                    Button("Manage Projects…") { openWindow(id: "projects") }
+                    Text("Edit labels, choose colors, pin favorites and organize your projects. Open anytime with ⌘L.")
+                        .foregroundStyle(.secondary)
+                }
+            }.tabItem { Label("Projects", systemImage: "tag") }
             SoundPreferences(model: model, notifications: model.notifications)
                 .tabItem { Label("Sounds", systemImage: "speaker.wave.2") }
             keyboard.tabItem { Label("Shortcuts", systemImage: "keyboard") }

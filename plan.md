@@ -45,6 +45,13 @@ Keep the interface native to macOS with SwiftUI and Swift Charts. Reuse the shar
 - [x] Check bundled audio decoding, silent and inherited choices, and settings changes during countdown.
 - [ ] Confirm audible notification delivery on the Mac, including after sleep and relaunch.
 
+## 4.3. Project management
+
+- [x] Add Manage Projects (⌘L), searchable active and archived lists, focus totals and drag ordering.
+- [x] Create, rename and recolor projects with emoji in the name and favorites pinned in the timer menus.
+- [x] Archive and restore without hiding history. Offer reassignment or separately confirmed deletion of sessions.
+- [x] Export version 2 project metadata and import both archive versions. Exercise project changes with temporary storage.
+
 ## 5. Prepare for distribution
 
 - [ ] Build a release version and configure Developer ID signing.

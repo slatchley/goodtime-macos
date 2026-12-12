@@ -24,6 +24,12 @@ struct GoodtimeApp: App {
         .defaultSize(width: 820, height: 720)
         .keyboardShortcut("y", modifiers: .command)
 
+        Window("Manage Projects", id: "projects") {
+            ProjectsView(model: model)
+        }
+        .defaultSize(width: 610, height: 500)
+        .keyboardShortcut("l", modifiers: .command)
+
         Settings { Preferences(model: model) }
 
         MenuBarExtra {

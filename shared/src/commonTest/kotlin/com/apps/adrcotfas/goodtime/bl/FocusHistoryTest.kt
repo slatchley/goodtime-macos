@@ -45,6 +45,10 @@ class FocusHistoryTest {
             listOf(10L, 0L, 0L, 0L, 0L, 10L, 20L),
             focusWeek(sessions, LocalDate(2026, 3, 9), zone),
         )
+        assertEquals(
+            listOf(10L, 0L, 0L, 0L, 0L, 10L, 30L),
+            focusWeek(sessions, LocalDate(2026, 3, 9), zone, includeArchived = true),
+        )
     }
 
     @Test

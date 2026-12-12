@@ -7,7 +7,6 @@ struct TimerPanel: View {
     var compact = false
     @Environment(\.openWindow) private var openWindow
     @State private var addingProject = false
-    @State private var projectName = ""
 
     var body: some View {
         VStack(spacing: compact ? 16 : 22) {
@@ -42,20 +41,7 @@ struct TimerPanel: View {
                 Text(failure).textSelection(.enabled)
             } else if let state = model.state {
                 HStack {
-                    Menu {
-                        Button("No project") { model.selectProject("") }
-                        ForEach(model.library?.projects ?? [], id: \.self) { name in
-                            Button(name) { model.selectProject(name) }
-                        }
-                        if !compact {
-                            Divider()
-                            Button("New project…") { projectName = ""; addingProject = true }
-                        }
-                    } label: {
-                        Label(state.project.isEmpty ? "No project" : state.project, systemImage: "tag")
-                            .lineLimit(1)
-                    }
-                    .help("Project label")
+                    projectMenu(state)
                     Menu {
                         ForEach(model.library?.profiles ?? [], id: \.title) { profile in
                             Button(profile.title) { model.apply(profile) }
@@ -65,14 +51,9 @@ struct TimerPanel: View {
                               systemImage: "timer").lineLimit(1)
                     }
                     .help("\(state.profile.title) — Focus / break minutes. Create profiles in Settings.")
+                    .disabled(!state.idle)
                 }
-                .disabled(!state.idle)
-                .alert("New project", isPresented: $addingProject) {
-                    TextField("Project label", text: $projectName)
-                    Button("Cancel", role: .cancel) {}
-                    Button("Create") { model.selectProject(trimmedName) }
-                        .disabled(!validName || !state.idle)
-                } message: { Text("Use a unique label of up to 32 characters.") }
+                .sheet(isPresented: $addingProject) { ProjectEditor(model: model, select: true) }
                 TimerDial(state: state)
                     .frame(width: compact ? 176 : 250, height: compact ? 176 : 250)
                 HStack(spacing: 12) {
@@ -118,12 +99,47 @@ struct TimerPanel: View {
         .frame(width: compact ? 286 : 420)
     }
 
-    private var trimmedName: String { projectName.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var validName: Bool {
-        let name = trimmedName
-        return (1...32).contains(name.utf16.count) && name.rangeOfCharacter(from: .controlCharacters) == nil
-            && !["PRODUCTIVITY_DEFAULT_LABEL", "PRODUCTIVITY_OTHERS_LABEL", "No project"].contains(name)
-            && model.library?.projects.contains(name) == false
+    private func projectMenu(_ state: MacSnapshot) -> some View {
+        let active = model.library?.labels.filter { !$0.archived } ?? []
+        let current = active.first { $0.name == state.project }
+        return Menu {
+            Group {
+                Button { model.selectProject("") } label: {
+                    Label("No project", systemImage: state.project.isEmpty ? "checkmark" : "tag")
+                }
+                ForEach([true, false], id: \.self) { pinned in
+                    let items = active.filter { $0.favorite == pinned }
+                    if !items.isEmpty {
+                        Section(pinned ? "Favorites" : "Projects") {
+                            ForEach(items, id: \.name) { project in
+                                Button { model.selectProject(project.name) } label: {
+                                    Label {
+                                        Text(project.name)
+                                    } icon: {
+                                        Image(systemName: state.project == project.name ? "checkmark" : "tag")
+                                            .foregroundStyle(project.tint)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }.disabled(!state.idle)
+            Divider()
+            if !compact {
+                Button("New Project…") { addingProject = true }.disabled(!state.idle || model.library == nil)
+            }
+            Button("Manage Projects…") {
+                openWindow(id: "projects")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        } label: {
+            Label {
+                Text(state.project.isEmpty ? "No project" : state.project).lineLimit(1)
+            } icon: {
+                Image(systemName: "tag").foregroundStyle(current?.tint ?? .secondary)
+            }
+        }.help("Manage projects (⌘L)")
     }
 }
 

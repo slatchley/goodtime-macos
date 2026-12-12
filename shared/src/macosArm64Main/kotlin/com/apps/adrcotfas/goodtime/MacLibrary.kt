@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import platform.Foundation.NSString
+import platform.Foundation.precomposedStringWithCanonicalMapping
 
 // An empty project denotes the built-in label, never a user-visible database key.
 internal fun String.projectName() = if (this == Label.DEFAULT_LABEL_NAME) "" else this
@@ -39,6 +41,28 @@ internal fun String.labelName() = ifEmpty { Label.DEFAULT_LABEL_NAME }
 
 internal fun validProject(name: String) = name.length <= Label.LABEL_NAME_MAX_LENGTH && name == name.trim() &&
     name.none { it.isISOControl() } && name != Label.DEFAULT_LABEL_NAME && name != Label.OTHERS_LABEL_NAME && name != "No project"
+
+@Suppress("CAST_NEVER_SUCCEEDS")
+internal fun String.canonicalName() = (this as NSString).precomposedStringWithCanonicalMapping
+
+// Mac projects share the label table. Negative positions pin a project in
+// the timer menu; the manager retains a single independent drag order.
+private fun Label.position() = if (orderIndex < 0) -1L - orderIndex else orderIndex
+
+internal fun List<Label>.orderedProjects() = filter { it.name != Label.DEFAULT_LABEL_NAME }
+    .sortedWith(compareBy({ it.position() }, { it.name }))
+
+internal fun Int.projectOrder(favorite: Boolean) = if (favorite) -1L - this else toLong()
+
+@Serializable
+data class MacProject(
+    val name: String,
+    val colorIndex: Int,
+    val favorite: Boolean,
+    val archived: Boolean,
+) {
+    internal fun valid() = name.isNotEmpty() && validProject(name) && (colorIndex in 0..11 || colorIndex == Label.DEFAULT_LABEL_COLOR_INDEX)
+}
 
 @Serializable
 data class MacProfile(
@@ -83,7 +107,8 @@ data class MacEntry(
 @Serializable
 data class MacLibrary(
     val version: Int,
-    val projects: List<String>,
+    val projects: List<String> = emptyList(), // Version 1
+    val labels: List<MacProject> = emptyList(),
     val profiles: List<MacProfile>,
     val sessions: List<MacEntry>,
 ) {
@@ -91,15 +116,17 @@ data class MacLibrary(
 }
 
 internal suspend fun libraryFlow(repo: LocalDataRepository) = combine(
-    repo.selectLabelsByArchived(false),
+    repo.selectAllLabels(),
     repo.selectAllTimerProfiles(),
-    repo.selectSessionsByIsArchived(false),
+    repo.selectAllSessions(),
 ) { labels, profiles, sessions ->
     MacLibrary(
-        1,
-        labels.map { it.name.projectName() }.filter { it.isNotEmpty() }.sorted(),
-        profiles.filter { it.isCountdown && it.isBreakEnabled }.map { it.macProfile() }.distinct().sortedBy { it.focus },
-        sessions.map { MacEntry(it.timestamp, it.duration, it.interruptions, it.label.projectName(), it.notes, it.isWork) },
+        version = 2,
+        labels = labels.orderedProjects().map {
+            MacProject(it.name, it.colorIndex, it.orderIndex < 0, it.isArchived)
+        },
+        profiles = profiles.filter { it.isCountdown && it.isBreakEnabled }.map { it.macProfile() }.distinct().sortedBy { it.focus },
+        sessions = sessions.map { MacEntry(it.timestamp, it.duration, it.interruptions, it.label.projectName(), it.notes, it.isWork) },
     )
 }.flowOn(Dispatchers.Default)
 
@@ -108,20 +135,37 @@ internal suspend fun ProductivityDatabase.mergeLibrary(
     existing: MacLibrary,
 ) = withContext(Dispatchers.Default) {
     val archive = Json.decodeFromString<MacLibrary>(json)
-    require(archive.version == 1 && archive.profiles.all { it.valid() })
-    val projects = archive.projects.toSet()
-    require(projects.all { it.isNotEmpty() && validProject(it) })
+    require(archive.profiles.all { it.valid() })
+    val incoming = when (archive.version) {
+        1 -> archive.projects.mapIndexed { index, name -> MacProject(name, index % 12, false, false) }
+        2 -> archive.labels
+        else -> error("Unsupported archive version")
+    }
+    val projects = existing.labels.associateBy { it.name.canonicalName() }.toMutableMap()
+    val names = mutableSetOf<String>()
+    val newProjects = incoming.mapNotNull {
+        val key = it.name.canonicalName()
+        require(it.valid() && names.add(key))
+        if (key in projects) null else it.copy(name = key).also { project -> projects[key] = project }
+    }
     val seen = existing.sessions.toMutableSet()
-    val additions = archive.sessions.filter {
+    val additions = archive.sessions.mapNotNull {
         require(it.timestamp in 0..253402300799999L && it.interruptions >= 0)
         // FinishedSessionFactory includes paused time in breaks, which can span multiple days.
         require(it.minutes >= 0 && (!it.focus || it.minutes <= 1440))
-        require(it.project.isEmpty() || it.project in projects)
-        seen.add(it)
+        val key = it.project.canonicalName()
+        require(key.isEmpty() || key in names)
+        it.copy(project = projects[key]?.name.orEmpty()).takeIf(seen::add)
     }
     useWriterConnection { connection ->
         connection.immediateTransaction {
-            for (name in projects - existing.projects.toSet()) labelsDao().insert(Label(name = name).toLocal())
+            if (newProjects.isNotEmpty()) {
+                labelsDao().bulkUpdateLabelOrderIndex(existing.labels.mapIndexed { i, p -> p.name to i.projectOrder(p.favorite) })
+                newProjects.forEachIndexed { index, project ->
+                    val order = (existing.labels.size + index).projectOrder(project.favorite)
+                    labelsDao().insert(Label(project.name, project.colorIndex, order, isArchived = project.archived).toLocal())
+                }
+            }
             for (profile in archive.profiles.toSet() - existing.profiles.toSet()) {
                 timerProfileDao().insert(profile.toTimerProfile().toLocal())
             }
@@ -134,7 +178,7 @@ internal suspend fun ProductivityDatabase.mergeLibrary(
                         entry.project.labelName(),
                         entry.focus,
                         entry.notes,
-                    ).toLocal(),
+                    ).copy(isArchived = projects[entry.project.canonicalName()]?.archived == true).toLocal(),
                 )
             }
         }

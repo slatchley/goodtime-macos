@@ -31,10 +31,11 @@ internal fun focusWeek(
     sessions: List<Session>,
     today: LocalDate,
     zone: TimeZone,
+    includeArchived: Boolean = false,
 ): List<Long> {
     val totals =
         sessions
-            .filter { it.isWork && !it.isArchived }
+            .filter { it.isWork && (includeArchived || !it.isArchived) }
             .groupBy { Instant.fromEpochMilliseconds(it.timestamp).toLocalDateTime(zone).date }
             .mapValues { (_, entries) -> entries.sumOf { it.duration } }
     return (6 downTo 0).map { totals[today.minus(DatePeriod(days = it))] ?: 0L }

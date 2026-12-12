@@ -35,14 +35,28 @@ struct SmokeTest {
         waitFor("reset after initialization") { !$0.running && !$0.paused && $0.seconds == 1800 }
         var library: MacLibrary?
         timer.observeLibrary { library = $0 }
+        func project(_ name: String, archived: Bool = false) -> MacProject {
+            MacProject(name: name, colorIndex: 7, favorite: true, archived: archived)
+        }
+        func change(fails: Bool = false, _ perform: (@escaping (String?) -> Void) -> Void) {
+            var done = false
+            perform { error in
+                precondition((error != nil) == fails, error ?? "Expected project validation error")
+                done = true
+            }
+            waitFor("project change") { _ in done }
+        }
         // Start immediately, without giving the database observers a run-loop turn.
-        timer.selectProject(name: "Research")
+        timer.saveProject(original: nil, project: project("Research"), select: true) { precondition($0 == nil) }
         timer.setProfile(focus: 1, rest: 2, longRest: 10, interval: 3)
         timer.primaryAction()
         waitFor("immediate start") { $0.running }
         precondition(latest!.project == "Research" && (1...60).contains(latest!.seconds))
         precondition(latest!.breakMinutes == 2 && latest!.profile.longRest == 10 && latest!.profile.interval == 3)
-        waitFor("project") { _ in library?.projects.contains("Research") == true }
+        waitFor("project") { _ in library?.labels.first?.name == "Research" }
+        precondition(library?.labels.first?.favorite == true)
+        change(fails: true) { timer.removeProject(name: "Research", destination: "", callback: $0) }
+        change(fails: true) { timer.saveProject(original: "Research", project: project("Work"), select: false, callback: $0) }
         waitFor("countdown") { $0.running && $0.seconds < 60 }
         let remaining = timer.remainingMillis()
         precondition(remaining > 0 && remaining <= latest!.seconds * 1000)
@@ -114,6 +128,41 @@ struct SmokeTest {
         let sessions = exported["sessions"] as! [[String: Any]]
         precondition(sessions.contains { $0["focus"] as? Bool == false && $0["minutes"] as? Int == 2885 })
         precondition(merge(json!).hasPrefix("Imported 0"))
+
+        timer.selectProject(name: "Studio")
+        change { timer.saveProject(original: "Studio", project: project("🎨 Café"), select: false, callback: $0) }
+        waitFor("renamed selection and history") {
+            $0.project == "🎨 Café" && library?.sessions.filter { $0.project == "🎨 Café" }.count == 3
+        }
+        change(fails: true) { timer.saveProject(original: nil, project: project("🎨 Cafe\u{301}"), select: false, callback: $0) }
+        change { timer.reorderProjects(names: ["🎨 Café", "Research"], callback: $0) }
+        change { timer.saveProject(original: "🎨 Café", project: project("🎨 Café", archived: true), select: false, callback: $0) }
+        waitFor("archive keeps history") {
+            $0.project.isEmpty && library?.labels.first?.archived == true && library?.sessions.count == 3
+        }
+        var backup: String?
+        timer.exportLibrary { backup = $0; precondition($1 == nil) }
+        waitFor("archive export") { _ in backup != nil }
+        change { timer.removeProject(name: "🎨 Café", destination: nil, callback: $0) }
+        change { timer.removeProject(name: "Research", destination: "", callback: $0) }
+        waitFor("permanent removal") { _ in library?.sessions.isEmpty == true && library?.labels.isEmpty == true }
+        precondition(merge(backup!).hasPrefix("Imported 3"))
+        waitFor("restored metadata") { _ in
+            library?.labels.map(\.name) == ["🎨 Café", "Research"] && library?.labels.first?.favorite == true &&
+                library?.labels.first?.colorIndex == 7 && library?.labels.first?.archived == true && library?.sessions.count == 3
+        }
+        precondition(merge(backup!).hasPrefix("Imported 0"))
+        change { timer.saveProject(original: "🎨 Café", project: project("🎨 Café"), select: false, callback: $0) }
+        waitFor("restore project") { _ in library?.labels.first?.archived == false }
+        let edited = MacProject(name: "🎨 Café", colorIndex: 2, favorite: false, archived: false)
+        change { timer.saveProject(original: edited.name, project: edited, select: false, callback: $0) }
+        waitFor("change color and unpin") { _ in
+            library?.labels.first?.colorIndex == 2 && library?.labels.first?.favorite == false
+        }
+        change { timer.removeProject(name: "🎨 Café", destination: "Research", callback: $0) }
+        waitFor("move history") { _ in library?.sessions.filter { $0.project == "Research" }.count == 3 }
+        change { timer.removeProject(name: "Research", destination: "", callback: $0) }
+        waitFor("keep history") { _ in library?.sessions.filter { $0.project.isEmpty }.count == 3 }
     }
 
     private static func checkAlarms() throws {

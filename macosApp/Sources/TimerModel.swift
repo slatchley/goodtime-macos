@@ -85,6 +85,19 @@ final class TimerModel: ObservableObject {
         timer?.setSound(focus: focus, name: sound.rawValue)
     }
     func selectProject(_ name: String) { timer?.selectProject(name: name) }
+    func saveProject(_ project: MacProject, original: String?, select: Bool = false,
+                     completion: @escaping (String?) -> Void) {
+        timer?.saveProject(original: original, project: project, select: select, callback: completion)
+    }
+
+    func reorderProjects(_ names: [String], completion: @escaping (String?) -> Void) {
+        timer?.reorderProjects(names: names, callback: completion)
+    }
+
+    func removeProject(_ name: String, destination: String?, completion: @escaping (String?) -> Void) {
+        timer?.removeProject(name: name, destination: destination, callback: completion)
+    }
+
     func apply(_ profile: MacProfile) {
         timer?.setProfile(focus: profile.focus, rest: profile.rest,
                           longRest: profile.longRest, interval: profile.interval)

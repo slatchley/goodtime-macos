@@ -16,6 +16,12 @@ open macosApp/build/Goodtime.app
 
 The script builds the Goodtime Debug scheme with `xcodebuild`, verifies the local signature, and with `--test` runs `SmokeTest.swift` separately against a temporary data directory. This local build has no distribution certificate or notarization.
 
+### Test on another Apple Silicon Mac
+
+Run `macosApp/build.sh --dmg` to create `macosApp/build/Goodtime.dmg` from the Release configuration. The script verifies the disk image, checks the mounted app's signature and dependencies, and runs the smoke test against the Release framework. The Debug app stays in place.
+
+Transfer the DMG as a single file, open it on the other Mac, and drag Goodtime to Applications. This test build is ad hoc signed and not notarized. If macOS blocks a trusted copy, check **System Settings → Privacy & Security → Open Anyway** after the first launch attempt.
+
 ### Working in Xcode
 
 Open `macosApp/Goodtime.xcodeproj`, select **Goodtime → My Mac**, and press ⌘R. The **Build GoodtimeKit** phase runs Gradle for the selected configuration before Swift compilation. When `JAVA_HOME` is unset it looks for a registered JDK 21, then Homebrew's `openjdk@21`. For a custom SQLite installation, override `SQLITE_PREFIX` in the target build settings.
@@ -40,7 +46,11 @@ For a delivery check, change the focus sound during a one-minute countdown, send
 
 ### Projects, profiles and history
 
-While idle, choose **No project → New project…** in the main window. Each project uses a Goodtime label. Select a project and a countdown profile independently in the window or menu bar. Settings saves reusable profiles; `25/5 · 15 every 4` means 25 focus minutes, a 5-minute break and a 15-minute long break after four focus sessions.
+While idle, choose **No project → New Project…** in the main window to create and select a colored label. Use the smile button to insert emoji into its name. Select a project and a countdown profile independently in the window or menu bar. Settings saves reusable profiles; `25/5 · 15 every 4` means 25 focus minutes, a 5-minute break and a 15-minute long break after four focus sessions.
+
+Open **Manage Projects** with ⌘L, from either timer's project menu, or from Settings → Projects. Double-click a row to rename or recolor it. Drag rows to reorder them with search cleared. Starred projects appear first in the timer menu. The selected project is protected until the timer is reset.
+
+Use the row menu to archive a project, hiding it from timer menus while keeping its sessions in Statistics. Restore it from the Archived tab. Deleting a project keeps its sessions under **No project** by default; you can instead move them to another active project or confirm permanent removal of the sessions.
 
 Click the weekly chart or press ⌘Y to open **Statistics**. The project filter applies to both tabs.
 
@@ -48,7 +58,7 @@ Click the weekly chart or press ⌘Y to open **Statistics**. The project filter 
 - **Productive hours:** each tile represents one local hour of the day. Recent sessions contribute more to color intensity. Hover for unweighted minutes over the past year. Focus minutes are counted backward from completion and split across hours.
 - **Timeline:** filter sessions by period and optionally hide breaks. The current streak counts consecutive local focus days ending today or yesterday for the chosen project, independent of the period filter.
 
-**Export** writes a versioned JSON archive of all active projects, countdown profiles and unarchived sessions, including notes, regardless of filters. **Import** merges a Mac archive while idle, skipping exact duplicates. It does not restore app preferences, the selected profile or a running timer.
+**Export** writes a version 2 JSON archive of active and archived projects, colors, favorites, ordering, countdown profiles and all sessions, including notes, regardless of filters. **Import** merges version 1 or 2 Mac archives while idle, keeping existing project settings and skipping duplicate sessions. It does not restore app preferences, the selected profile or a running timer.
 
 Room and DataStore use `~/Library/Application Support/Goodtime/`. The database uses the existing shared schema and migrations. There is no automatic data transfer from mobile.
 

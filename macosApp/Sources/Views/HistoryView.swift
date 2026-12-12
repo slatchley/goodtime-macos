@@ -21,8 +21,13 @@ struct HistoryView: View {
                     Picker("Project", selection: $project) {
                         Text("All projects").tag(String?.none)
                         Text("No project").tag(String?.some(""))
-                        ForEach(library.projects, id: \.self) { Text($0).tag(Optional($0)) }
+                        ForEach(library.labels, id: \.name) { label in
+                            Text(label.archived ? "\(label.name) (Archived)" : label.name).tag(Optional(label.name))
+                        }
                     }.labelsHidden().frame(width: 185)
+                        .onChange(of: library.labels.map(\.name)) { names in
+                            if let project, !project.isEmpty, !names.contains(project) { self.project = nil }
+                        }
                 }.padding(.horizontal, 24).padding(.vertical, 14)
                 Divider()
                 SessionList(library: library, day: model.state?.dateLabel ?? "",
