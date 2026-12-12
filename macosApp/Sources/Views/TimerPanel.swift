@@ -106,7 +106,11 @@ struct TimerPanel: View {
         return Menu {
             Group {
                 Button { model.selectProject("") } label: {
-                    Label("No project", systemImage: state.project.isEmpty ? "checkmark" : "tag")
+                    Label {
+                        Text("No project")
+                    } icon: {
+                        Image(nsImage: ProjectDot.image(.gray, selected: state.project.isEmpty))
+                    }
                 }
                 ForEach([true, false], id: \.self) { pinned in
                     let items = active.filter { $0.favorite == pinned }
@@ -117,8 +121,8 @@ struct TimerPanel: View {
                                     Label {
                                         Text(project.name)
                                     } icon: {
-                                        Image(systemName: state.project == project.name ? "checkmark" : "tag")
-                                            .foregroundStyle(project.tint)
+                                        Image(nsImage: ProjectDot.image(project.tint,
+                                                                        selected: state.project == project.name))
                                     }
                                 }
                             }
@@ -138,9 +142,34 @@ struct TimerPanel: View {
             Label {
                 Text(state.project.isEmpty ? "No project" : state.project).lineLimit(1)
             } icon: {
-                Image(systemName: "tag").foregroundStyle(current?.tint ?? .secondary)
+                Image(nsImage: ProjectDot.image(current?.tint ?? .gray, selected: false))
             }
         }.help("Manage projects (⌘L)")
+    }
+}
+
+/// NSMenu paints template symbols in the label color and drops foregroundStyle,
+/// so project rows use pre-drawn colored dots instead of tinted SF Symbols.
+private enum ProjectDot {
+    static func image(_ color: Color, selected: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+            NSColor(color).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 2.5, y: 2.5, width: 11, height: 11)).fill()
+            if selected {
+                let check = NSBezierPath()
+                check.move(to: NSPoint(x: 5.4, y: 8.0))
+                check.line(to: NSPoint(x: 7.2, y: 6.2))
+                check.line(to: NSPoint(x: 10.6, y: 9.9))
+                check.lineWidth = 1.5
+                check.lineCapStyle = .round
+                check.lineJoinStyle = .round
+                NSColor.white.setStroke()
+                check.stroke()
+            }
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 }
 
