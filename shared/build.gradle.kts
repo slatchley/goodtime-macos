@@ -36,8 +36,10 @@ kotlin {
             baseName = "GoodtimeKit"
             isStatic = true
         }
-        binaries.all {
-            linkerOpts("-lsqlite3")
+        // AndroidX references sqlite3_load_extension, absent from Apple's SQLite.
+        binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
+            val sqlite = providers.environmentVariable("SQLITE_PREFIX").getOrElse("/opt/homebrew/opt/sqlite")
+            linkerOpts("-dead_strip", "$sqlite/lib/libsqlite3.a")
         }
     }
     applyDefaultHierarchyTemplate()

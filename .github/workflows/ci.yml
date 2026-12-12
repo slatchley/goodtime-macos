@@ -53,6 +53,10 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+      - name: Install static SQLite for Apple Silicon
+        run: |
+          brew list --versions sqlite >/dev/null || brew install sqlite
+          echo "SQLITE_PREFIX=$(brew --prefix sqlite)" >> "$GITHUB_ENV"
       - name: Test shared code on Apple Silicon
         run: ./gradlew :shared:macosArm64Test
       - name: Build SwiftUI app and exercise the Swift bridge

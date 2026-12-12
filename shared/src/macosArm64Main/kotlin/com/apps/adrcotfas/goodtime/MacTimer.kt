@@ -29,6 +29,7 @@ import com.apps.adrcotfas.goodtime.bl.TimerManager
 import com.apps.adrcotfas.goodtime.bl.TimerState
 import com.apps.adrcotfas.goodtime.bl.TimerStatePersistenceListener
 import com.apps.adrcotfas.goodtime.bl.TimerStateRestoration
+import com.apps.adrcotfas.goodtime.bl.TimerType
 import com.apps.adrcotfas.goodtime.bl.createTimeProvider
 import com.apps.adrcotfas.goodtime.bl.focusWeek
 import com.apps.adrcotfas.goodtime.bl.getBaseTime
@@ -38,10 +39,12 @@ import com.apps.adrcotfas.goodtime.data.local.DATABASE_NAME
 import com.apps.adrcotfas.goodtime.data.local.DatabaseHolder
 import com.apps.adrcotfas.goodtime.data.local.LocalDataRepositoryImpl
 import com.apps.adrcotfas.goodtime.data.local.ProductivityDatabase
-import com.apps.adrcotfas.goodtime.data.model.TimerProfile
+import com.apps.adrcotfas.goodtime.data.model.Label
 import com.apps.adrcotfas.goodtime.data.settings.SettingsRepositoryImpl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -49,11 +52,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import okio.Path.Companion.toPath
@@ -69,6 +75,11 @@ class MacSnapshot internal constructor(
     val breakMinutes: Int,
     val dateLabel: String,
     val week: List<Long>,
+    val project: String,
+    val profile: MacProfile,
+    val longBreak: Boolean,
+    val focusSound: String,
+    val breakSound: String,
 )
 
 /** One instance per app. All commands and callbacks run on the main queue. */
@@ -109,6 +120,8 @@ class MacTimer(
             TimerStateRestoration(settings, clock, log),
         )
 
+    private val importLock = Mutex()
+    private val commandLock = Mutex()
     private val history =
         flow {
             while (true) {
@@ -129,8 +142,12 @@ class MacTimer(
         scope.launch {
             timer.awaitReady()
             timer.catchUpIfExpired()
-            timer.timerData.combine(history) { data, stats -> data to stats }.collectLatest { (data, stats) ->
+            val sounds = settings.settings.map { it.workFinishedSound to it.breakFinishedSound }.distinctUntilChanged()
+            combine(timer.timerData, history, sounds) { data, stats, alarms ->
+                Triple(data, stats, alarms)
+            }.collectLatest { (data, stats, alarms) ->
                 val state = data.runtime.state
+                val profile = data.label.profile.macProfile()
                 do {
                     if (timer.catchUpIfExpired()) break
                     val remaining = data.getBaseTime(clock).coerceAtLeast(0)
@@ -145,6 +162,11 @@ class MacTimer(
                             data.label.profile.breakDuration,
                             stats.first,
                             stats.second,
+                            data.getLabelName().projectName(),
+                            profile,
+                            data.runtime.type == TimerType.LONG_BREAK,
+                            alarms.first,
+                            alarms.second,
                         ),
                     )
                     if (state != TimerState.RUNNING) break
@@ -154,8 +176,35 @@ class MacTimer(
         }
     }
 
-    fun primaryAction() {
-        if (timer.catchUpIfExpired()) return
+    fun setSound(
+        focus: Boolean,
+        name: String,
+    ) {
+        scope.launch {
+            settings.update {
+                if (focus) it.copy(workFinishedSound = name) else it.copy(breakFinishedSound = name)
+            }
+        }
+    }
+
+    // Enter the FIFO lock on the calling main queue. A write isn't complete for
+    // Start until TimerManager has observed it through Room and DataStore.
+    private fun command(action: suspend () -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            commandLock.withLock {
+                timer.awaitReady()
+                action()
+            }
+        }
+    }
+
+    fun remainingMillis(): Long {
+        val data = timer.timerData.value
+        return if (data.runtime.state == TimerState.RUNNING) data.getBaseTime(clock).coerceAtLeast(0) else 0
+    }
+
+    fun primaryAction() = command {
+        if (timer.catchUpIfExpired()) return@command
         when (timer.timerData.value.runtime.state) {
             TimerState.RESET -> timer.start()
             TimerState.RUNNING, TimerState.PAUSED -> timer.toggle()
@@ -163,17 +212,61 @@ class MacTimer(
         }
     }
 
-    fun reset() = timer.reset(FinishActionType.MANUAL_DO_NOTHING)
+    fun reset() = command { timer.reset(FinishActionType.MANUAL_DO_NOTHING) }
 
-    fun setDurations(
+    fun observeLibrary(onChange: (MacLibrary) -> Unit) {
+        scope.launch { libraryFlow(repository).collect(onChange) }
+    }
+
+    fun selectProject(name: String) = command {
+        if (!validProject(name) || timer.timerData.value.runtime.state != TimerState.RESET) return@command
+        val label = name.labelName()
+        if (name.isNotEmpty()) repository.insertLabel(Label(name = label))
+        settings.update { it.copy(labelName = label) }
+        timer.timerData.first { it.getLabelName() == label }
+    }
+
+    fun setProfile(
         focus: Int,
         rest: Int,
-    ) {
-        if (focus !in 1..120 || rest !in 1..60 || timer.timerData.value.runtime.state != TimerState.RESET) return
+        longRest: Int,
+        interval: Int,
+    ) = command {
+        val profile = MacProfile(focus, rest, longRest, interval)
+        if (!profile.valid() || timer.timerData.value.runtime.state != TimerState.RESET) return@command
+        repository.insertTimerProfileAndSetDefault(profile.toTimerProfile())
+        timer.timerData.first { it.label.profile.macProfile() == profile }
+    }
+
+    fun exportLibrary(callback: (json: String?, error: String?) -> Unit) {
         scope.launch {
-            repository.insertTimerProfileAndSetDefault(
-                TimerProfile(name = "$focus/$rest", workDuration = focus, breakDuration = rest),
-            )
+            val json = try {
+                libraryFlow(repository).first().encode()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                callback(null, "Could not export archive: ${error.message ?: "Failed to read library"}")
+                return@launch
+            }
+            callback(json, null)
+        }
+    }
+
+    fun importLibrary(
+        json: String,
+        callback: (String) -> Unit,
+    ) {
+        scope.launch {
+            val result = try {
+                importLock.withLock { database.mergeLibrary(json, libraryFlow(repository).first()) }
+            } catch (error: IllegalArgumentException) {
+                "Invalid Goodtime archive. No data imported."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                "Could not merge archive: ${error.message}"
+            }
+            callback(result)
         }
     }
 
