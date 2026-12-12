@@ -17,11 +17,15 @@ struct ProjectsView: View {
             }
         }
     }
+    private enum DropSpot: Equatable {
+        case row(String)
+        case atEnd
+    }
     @State private var sheet: Sheet?
     @State private var error: String?
     @State private var busy = false
     @State private var totals: [String: Int] = [:]
-    @State private var dragOver: String?
+    @State private var dragOver: DropSpot?
 
     private var labels: [MacProject] { model.library?.labels ?? [] }
     private var visible: [MacProject] {
@@ -60,6 +64,7 @@ struct ProjectsView: View {
                     ForEach(rows, id: \.name) { project in
                         row(project)
                     }
+                    dropToEnd
                 }.listStyle(.inset)
             }
             Divider()
@@ -115,16 +120,33 @@ struct ProjectsView: View {
         }
         .padding(.vertical, 8).contentShape(Rectangle())
         .background(RoundedRectangle(cornerRadius: 6)
-            .fill(dragOver == project.name ? Color.accentColor.opacity(0.18) : .clear))
+            .fill(dragOver == DropSpot.row(project.name) ? Color.accentColor.opacity(0.18) : .clear))
         .dropDestination(for: ProjectDrag.self, action: { drops, _ in
             guard search.isEmpty, !busy, let dragged = drops.first?.name, dragged != project.name else { return false }
             reorder(dragged, before: project.name)
             return true
         }, isTargeted: { targeted in
-            if targeted { dragOver = project.name } else if dragOver == project.name { dragOver = nil }
+            if targeted { dragOver = DropSpot.row(project.name) } else if dragOver == DropSpot.row(project.name) { dragOver = nil }
         })
         .contextMenu { actions(project, locked: locked) }
         .onTapGesture(count: 2) { if !locked { sheet = .edit(project) } }
+    }
+
+    /// Trailing drop zone so a project can be dragged to the end in one move.
+    @ViewBuilder private var dropToEnd: some View {
+        Color.clear
+            .frame(height: 26)
+            .contentShape(Rectangle())
+            .listRowSeparator(.hidden)
+            .background(RoundedRectangle(cornerRadius: 6)
+                .fill(dragOver == DropSpot.atEnd ? Color.accentColor.opacity(0.18) : .clear))
+            .dropDestination(for: ProjectDrag.self, action: { drops, _ in
+                guard search.isEmpty, !busy, let dragged = drops.first?.name else { return false }
+                reorder(dragged, before: nil)
+                return true
+            }, isTargeted: { targeted in
+                if targeted { dragOver = DropSpot.atEnd } else if dragOver == DropSpot.atEnd { dragOver = nil }
+            })
     }
 
     @ViewBuilder private func handle(_ project: MacProject) -> some View {
@@ -140,10 +162,16 @@ struct ProjectsView: View {
         }
     }
 
-    private func reorder(_ dragged: String, before target: String) {
+    // A nil target moves the project to the end of the current section.
+    private func reorder(_ dragged: String, before target: String?) {
         var order = visible.map(\.name).filter { $0 != dragged }
-        guard let index = order.firstIndex(of: target) else { return }
-        order.insert(dragged, at: index)
+        if let target {
+            guard let index = order.firstIndex(of: target) else { return }
+            order.insert(dragged, at: index)
+        } else {
+            guard dragged != visible.last?.name else { return }
+            order.append(dragged)
+        }
         var names = labels.map(\.name)
         let positions = labels.indices.filter { labels[$0].archived == archived }
         for (index, name) in zip(positions, order) { names[index] = name }
