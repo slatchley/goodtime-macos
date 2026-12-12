@@ -15,6 +15,15 @@ extension MacProject {
     }
 }
 
+extension MacProfile {
+    // Spelled-out minutes for menus and labels; the compact form stays "25/5".
+    var minutesTitle: String {
+        let focus = "Focus \(Int(focus)) min"
+        guard interval > 0, longRest > 0 else { return "\(focus) · Rest \(Int(rest)) min" }
+        return "\(focus) · Rest \(Int(rest)) min · Long rest \(Int(longRest)) min every \(Int(interval)) sessions"
+    }
+}
+
 struct ProjectEditor: View {
     @ObservedObject var model: TimerModel
     let original: MacProject?

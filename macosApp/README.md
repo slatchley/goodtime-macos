@@ -46,7 +46,7 @@ For a delivery check, change the focus sound during a one-minute countdown, send
 
 ### Projects, profiles and history
 
-While idle, choose **No project → New Project…** in the main window to create and select a colored label. Use the smile button to insert emoji into its name. Select a project and a countdown profile independently in the window or menu bar. Settings saves reusable profiles; `25/5 · 15 every 4` means 25 focus minutes, a 5-minute break and a 15-minute long break after four focus sessions.
+While idle, choose **No project → New Project…** in the main window to create and select a colored label. Use the smile button to insert emoji into its name. Select a project and a countdown profile independently in the window or menu bar; the profile menu spells out its minutes, e.g. `Focus 25 min · Rest 5 min · Long rest 15 min every 4 sessions`. Settings saves reusable profiles; `25/5 · 15 every 4` means 25 focus minutes, a 5-minute break and a 15-minute long break after four focus sessions.
 
 Open **Manage Projects** with ⌘L, from either timer's project menu, or from Settings → Projects. Double-click a row to rename or recolor it. Drag rows to reorder them with search cleared. Starred projects appear first in the timer menu. The selected project is protected until the timer is reset.
 

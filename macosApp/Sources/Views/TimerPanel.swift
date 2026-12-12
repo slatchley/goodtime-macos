@@ -44,13 +44,14 @@ struct TimerPanel: View {
                     projectMenu(state)
                     Menu {
                         ForEach(model.library?.profiles ?? [], id: \.title) { profile in
-                            Button(profile.title) { model.apply(profile) }
+                            Button(profile.minutesTitle) { model.apply(profile) }
                         }
                     } label: {
-                        Label(compact ? "\(state.workMinutes)/\(state.breakMinutes)" : state.profile.title,
+                        Label(compact ? "\(state.workMinutes)/\(state.breakMinutes)" :
+                                "Focus \(state.profile.focus)m · Rest \(state.profile.rest)m",
                               systemImage: "timer").lineLimit(1)
                     }
-                    .help("\(state.profile.title) — Focus / break minutes. Create profiles in Settings.")
+                    .help("\(state.profile.minutesTitle). Create profiles in Settings.")
                     .disabled(!state.idle)
                 }
                 .sheet(isPresented: $addingProject) { ProjectEditor(model: model, select: true) }
