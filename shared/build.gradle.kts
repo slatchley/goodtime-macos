@@ -31,6 +31,17 @@ kotlin {
         }
     }
 
+    macosArm64 {
+        binaries.framework {
+            baseName = "GoodtimeKit"
+            isStatic = true
+        }
+        binaries.all {
+            linkerOpts("-lsqlite3")
+        }
+    }
+    applyDefaultHierarchyTemplate()
+
     listOf(
         iosArm64(),
         iosSimulatorArm64(),
@@ -62,6 +73,7 @@ kotlin {
 
         androidMain.dependencies {
             api(libs.androidx.activity.compose)
+            implementation(libs.androidx.paging.runtime)
             implementation(libs.androidx.core.ktx)
             implementation(libs.koin.androidx.workmanager)
 
@@ -73,14 +85,32 @@ kotlin {
             implementation(libs.ui.tooling)
         }
 
+        val mobileMain = create("mobileMain") { dependsOn(commonMain.get()) }
+        androidMain.get().dependsOn(mobileMain)
+        iosMain.get().dependsOn(mobileMain)
+        val mobileTest = create("mobileTest") { dependsOn(commonTest.get()) }
+        getByName("androidHostTest").dependsOn(mobileTest)
+        iosTest.get().dependsOn(mobileTest)
+
         commonMain.dependencies {
-            // api: the androidApp entry module compiles against these through this library
+            api(libs.compose.components.resources)
+            api(libs.coroutines.core)
+            implementation(libs.androidx.room.runtime)
+            implementation(libs.androidx.room.paging)
+            implementation(libs.androidx.datastore.preferences.core)
+            api(libs.okio)
+            api(libs.kotlinx.serialization)
+            implementation(libs.kotlinx.datetime)
+            api(libs.touchlab.kermit)
+            implementation(libs.androidx.paging.common)
+        }
+
+        mobileMain.dependencies {
             api(libs.compose.runtime)
             api(libs.compose.foundation)
             api(libs.compose.material3)
             api(libs.compose.material.icons.extended)
             api(libs.compose.ui)
-            api(libs.compose.components.resources)
             api(libs.ui.tooling.preview)
             implementation(libs.devsrsouza.compose.icons.eva)
             implementation(libs.navigation.compose)
@@ -92,19 +122,10 @@ kotlin {
             api(libs.koin.core)
             api(libs.koin.compose)
             api(libs.koin.compose.viewmodel)
-            api(libs.coroutines.core)
-            implementation(libs.androidx.room.runtime)
-            implementation(libs.androidx.room.paging)
-            implementation(libs.androidx.datastore.preferences.core)
-            api(libs.okio)
-            api(libs.kotlinx.serialization)
-            implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.datetime.names)
             api(libs.androidx.lifecycle.viewmodel)
-            api(libs.touchlab.kermit)
             implementation(libs.vico.compose)
             implementation(libs.vico.compose.m3)
-            implementation(libs.androidx.paging.runtime)
             implementation(libs.androidx.paging.compose)
         }
 
@@ -123,7 +144,7 @@ kotlin {
             implementation(libs.purchases.ui)
         }
 
-        iosTest.dependencies {
+        appleTest.dependencies {
             implementation(libs.androidx.room.testing)
         }
 
@@ -181,6 +202,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    add("kspMacosArm64", libs.androidx.room.compiler)
     add("kspAndroid", libs.androidx.room.compiler)
     add("kspIosArm64", libs.androidx.room.compiler)
     add("kspIosSimulatorArm64", libs.androidx.room.compiler)

@@ -25,7 +25,7 @@ import platform.posix.CLOCK_MONOTONIC
 import platform.posix.clock_gettime
 import platform.posix.timespec
 
-class IosTimeProvider : TimeProvider {
+class AppleTimeProvider : TimeProvider {
     @OptIn(ExperimentalForeignApi::class)
     override fun elapsedRealtime(): Long = memScoped {
         val time = alloc<timespec>()
@@ -34,4 +34,4 @@ class IosTimeProvider : TimeProvider {
     }
 }
 
-actual fun createTimeProvider(): TimeProvider = IosTimeProvider()
+actual fun createTimeProvider(): TimeProvider = AppleTimeProvider()

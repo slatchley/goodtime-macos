@@ -128,3 +128,5 @@ object TimeUtils {
         }
     }
 }
+
+internal actual fun localDateLabel(millis: Long): String = TimeUtils.formatDate(millis)
