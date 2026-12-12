@@ -22,6 +22,7 @@ Keep the interface native to macOS with SwiftUI and Swift Charts. Reuse the shar
 - [x] Add native Settings (`⌘,`), opt-in global shortcuts and launch at login. Shortcut registration verified; actual launch after login still needs a user-session check.
 - [x] Add a compact floating timer with playback and reset controls. Verified panel open and close.
 - [x] Create a mint hourglass app icon and check the window, popover and Settings in light and dark appearances.
+- [x] Spell out focus, rest and long-break minutes in the timer profile menu instead of the "25/5" shorthand.
 
 ## 4. Expand timer and history features
 
@@ -47,13 +48,15 @@ Keep the interface native to macOS with SwiftUI and Swift Charts. Reuse the shar
 
 ## 4.3. Project management
 
-- [x] Add Manage Projects (⌘L), searchable active and archived lists, focus totals and drag ordering.
+- [x] Add Manage Projects (⌘L), searchable active and archived lists and focus totals. Reorder by dragging the grip handle with a drop-position highlight, since SwiftUI List row dragging never took effect on macOS; the order saves automatically.
 - [x] Create, rename and recolor projects with emoji in the name and favorites pinned in the timer menus.
+- [x] Show one project identity everywhere: NSMenu flattens tinted SF Symbols to the label color, so the timer menus, Manage Projects rows and the editor preview share pre-drawn colored dots.
 - [x] Archive and restore without hiding history. Offer reassignment or separately confirmed deletion of sessions.
 - [x] Export version 2 project metadata and import both archive versions. Exercise project changes with temporary storage.
 
 ## 5. Prepare for distribution
 
+- [x] Package a Release app and a Goodtime.dmg with `macosApp/build.sh --dmg`: ad hoc signed, verified in the script (signature, mount, runtime dependencies) and smoke tested. Not notarized.
 - [ ] Build a release version and configure Developer ID signing.
-- [ ] Package and notarize a DMG, then verify installation on a clean Mac.
+- [ ] Notarize the DMG, then verify installation on a clean Mac.
 - [ ] Add automatic updates.
