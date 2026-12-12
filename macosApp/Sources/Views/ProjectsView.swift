@@ -21,6 +21,7 @@ struct ProjectsView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var totals: [String: Int] = [:]
+    @State private var dragOver: String?
 
     private var labels: [MacProject] { model.library?.labels ?? [] }
     private var visible: [MacProject] {
@@ -57,16 +58,7 @@ struct ProjectsView: View {
             } else {
                 List {
                     ForEach(rows, id: \.name) { project in
-                        row(project).moveDisabled(!search.isEmpty)
-                    }.onMove { source, destination in
-                        var moved = rows
-                        moved.move(fromOffsets: source, toOffset: destination)
-                        guard search.isEmpty else { return }
-                        var names = labels.map(\.name)
-                        let positions = labels.indices.filter { labels[$0].archived == archived }
-                        for (index, item) in zip(positions, moved) { names[index] = item.name }
-                        busy = true
-                        model.reorderProjects(names, completion: finish)
+                        row(project)
                     }
                 }.listStyle(.inset)
             }
@@ -103,7 +95,7 @@ struct ProjectsView: View {
         let selected = model.state?.project == project.name
         let locked = selected && model.state?.idle != true
         return HStack(spacing: 12) {
-            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+            handle(project)
             Image(systemName: "tag").font(.title3.weight(.medium)).foregroundStyle(project.tint)
             Text(project.name).lineLimit(1)
             if selected {
@@ -122,8 +114,41 @@ struct ProjectsView: View {
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Project actions")
         }
         .padding(.vertical, 8).contentShape(Rectangle())
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(dragOver == project.name ? Color.accentColor.opacity(0.18) : .clear))
+        .dropDestination(for: ProjectDrag.self, action: { drops, _ in
+            guard search.isEmpty, !busy, let dragged = drops.first?.name, dragged != project.name else { return false }
+            reorder(dragged, before: project.name)
+            return true
+        }, isTargeted: { targeted in
+            if targeted { dragOver = project.name } else if dragOver == project.name { dragOver = nil }
+        })
         .contextMenu { actions(project, locked: locked) }
         .onTapGesture(count: 2) { if !locked { sheet = .edit(project) } }
+    }
+
+    @ViewBuilder private func handle(_ project: MacProject) -> some View {
+        let grip = Image(systemName: "line.3.horizontal")
+            .foregroundStyle(.tertiary)
+            .contentShape(Rectangle())
+            .padding(.vertical, 4)
+            .help(search.isEmpty ? "Drag to reorder" : "Clear search to reorder")
+        if search.isEmpty {
+            grip.draggable(ProjectDrag(name: project.name))
+        } else {
+            grip
+        }
+    }
+
+    private func reorder(_ dragged: String, before target: String) {
+        var order = visible.map(\.name).filter { $0 != dragged }
+        guard let index = order.firstIndex(of: target) else { return }
+        order.insert(dragged, at: index)
+        var names = labels.map(\.name)
+        let positions = labels.indices.filter { labels[$0].archived == archived }
+        for (index, name) in zip(positions, order) { names[index] = name }
+        busy = true
+        model.reorderProjects(names, completion: finish)
     }
 
     @ViewBuilder private func actions(_ project: MacProject, locked: Bool) -> some View {
@@ -202,5 +227,15 @@ private struct RemoveProject: View {
             error = failure
             if failure == nil { dismiss() }
         }
+    }
+}
+
+/// Drag payload for reordering projects; only the name travels, the row is
+/// resolved against the current list when the drop lands.
+private struct ProjectDrag: Codable, Transferable {
+    let name: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .data)
     }
 }
