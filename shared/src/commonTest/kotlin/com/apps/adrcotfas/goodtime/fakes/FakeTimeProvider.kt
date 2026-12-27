@@ -25,6 +25,10 @@ class FakeTimeProvider : TimeProvider {
     // wall clock; defaults to tracking elapsedRealtime unless set explicitly (e.g. reboot scenarios)
     var wallClock: Long? = null
 
+    var bootIdentity: String? = null
+
+    override fun bootId() = bootIdentity
+
     override fun now() = wallClock ?: elapsedRealtime
 
     override fun elapsedRealtime() = elapsedRealtime

@@ -36,6 +36,8 @@ Open Settings with ⌘, to edit durations while the timer is idle, enable launch
 
 For a manual check, save a one-minute focus session in Settings, start it from the menu bar, and pause it in the window. Resume and quit while running. Reopen the app to check restoration. Allow notifications and verify one alert at expiry, a new minute on today's chart, and the transition to a break. Reset discards an unfinished session. Closing the window leaves the menu bar active.
 
+For recovery testing on a disposable data directory, start a countdown, reboot, and reopen after the deadline. Verify the timer is complete and history contains exactly one session. Repeat with a paused countdown; its remaining time should be unchanged, and the reboot downtime should not be credited as focus time. The completion journal replays an interrupted Room insert under the same row ID. Run only one copy of Goodtime against the data directory at a time.
+
 ### Alarm sounds
 
 Open **Settings → Sounds** (⌘,) to pick a completion sound for each session type. The defaults are Positive Chime for focus, Harp Chime for breaks and Marimba for long breaks. **Same as break** follows the break choice. Play buttons preview the sounds locally; **Test notification** uses macOS notification delivery for the selected phase without replacing a running alarm.

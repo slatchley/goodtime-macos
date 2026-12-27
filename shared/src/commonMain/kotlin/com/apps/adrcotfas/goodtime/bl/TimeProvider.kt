@@ -30,6 +30,9 @@ interface TimeProvider {
      */
     fun elapsedRealtime(): Long
 
+    /** Stable identity of the current boot, when the platform exposes one. */
+    fun bootId(): String? = null
+
     companion object {
         fun now() = Clock.System.now().toEpochMilliseconds()
     }

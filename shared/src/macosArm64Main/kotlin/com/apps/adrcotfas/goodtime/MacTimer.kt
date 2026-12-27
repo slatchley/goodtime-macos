@@ -24,12 +24,13 @@ import androidx.room.useWriterConnection
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.StaticConfig
 import com.apps.adrcotfas.goodtime.bl.BreakBudgetManager
+import com.apps.adrcotfas.goodtime.bl.DurableTimerPersistence
 import com.apps.adrcotfas.goodtime.bl.FinishActionType
 import com.apps.adrcotfas.goodtime.bl.FinishedSessionsHandler
 import com.apps.adrcotfas.goodtime.bl.StreakManager
+import com.apps.adrcotfas.goodtime.bl.TimerCompletionJournal
 import com.apps.adrcotfas.goodtime.bl.TimerManager
 import com.apps.adrcotfas.goodtime.bl.TimerState
-import com.apps.adrcotfas.goodtime.bl.TimerStatePersistenceListener
 import com.apps.adrcotfas.goodtime.bl.TimerStateRestoration
 import com.apps.adrcotfas.goodtime.bl.TimerType
 import com.apps.adrcotfas.goodtime.bl.createTimeProvider
@@ -95,7 +96,7 @@ class MacTimer(
             SupervisorJob() + Dispatchers.Main +
                 CoroutineExceptionHandler { _, error -> onError(error.message ?: "Failed to load timer") },
         )
-    private val clock = createTimeProvider()
+    private val clock = MacBootTimeProvider(createTimeProvider())
     private val log = Logger(StaticConfig())
     private val database =
         DatabaseHolder(Room.databaseBuilder<ProductivityDatabase>(name = "$directory/$DATABASE_NAME")).current
@@ -108,13 +109,19 @@ class MacTimer(
         )
     private val repository =
         LocalDataRepositoryImpl(database.sessionsDao(), database.labelsDao(), database.timerProfileDao(), settings, scope)
+    private val persistence =
+        DurableTimerPersistence(
+            TimerCompletionJournal(settings, database.sessionsDao()::nextJournalId) { repository.insertSession(it) },
+            clock,
+            scope,
+        )
     private val timer =
         TimerManager(
             repository,
             settings,
-            listOf(TimerStatePersistenceListener(settings, clock, scope, log)),
+            listOf(persistence),
             clock,
-            FinishedSessionsHandler(scope, repository, settings, log),
+            FinishedSessionsHandler(scope, repository, settings, log, persistence::stageSession),
             BreakBudgetManager(settings, clock, scope, log),
             StreakManager(settings, clock, scope, log),
             log,
@@ -143,6 +150,7 @@ class MacTimer(
     init {
         scope.launch {
             timer.awaitReady()
+            persistence.flush()
             timer.catchUpIfExpired()
             val sounds = settings.settings.map { it.workFinishedSound to it.breakFinishedSound }.distinctUntilChanged()
             combine(timer.timerData, history, sounds) { data, stats, alarms ->
@@ -195,7 +203,9 @@ class MacTimer(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             commandLock.withLock {
                 timer.awaitReady()
+                persistence.flush()
                 action()
+                persistence.flush()
             }
         }
     }
@@ -334,7 +344,11 @@ class MacTimer(
     fun exportLibrary(callback: (json: String?, error: String?) -> Unit) {
         scope.launch {
             val json = try {
-                commandLock.withLock { libraryFlow(repository).first() }.encode()
+                commandLock.withLock {
+                    timer.awaitReady()
+                    persistence.flush()
+                    libraryFlow(repository).first()
+                }.encode()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -353,6 +367,7 @@ class MacTimer(
             val result = try {
                 commandLock.withLock {
                     timer.awaitReady()
+                    persistence.flush()
                     if (timer.timerData.value.runtime.state != TimerState.RESET) {
                         return@withLock "Reset the timer before importing."
                     }

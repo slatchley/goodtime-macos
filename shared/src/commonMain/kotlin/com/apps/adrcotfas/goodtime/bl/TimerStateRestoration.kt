@@ -45,36 +45,39 @@ class TimerStateRestoration(
 
         log.i { "Attempting to restore timer state: $persistedState" }
 
-        // Check if device rebooted
-        val deviceRebooted = elapsedRealtime < persistedState.startTime
+        // A new boot can already have a longer uptime than the old session's
+        // start time. Prefer the boot identity (unaffected by wall-clock changes).
+        val bootId = timeProvider.bootId()
+        val deviceRebooted = if (bootId != null && persistedState.bootId != null) {
+            bootId != persistedState.bootId
+        } else {
+            val previousBootWallClock = persistedState.endTimeWallClock - persistedState.endTime
+            // Best-effort fallback for legacy Mac checkpoints without a boot ID.
+            elapsedRealtime < persistedState.startTime ||
+                (bootId != null && previousBootWallClock > 0 &&
+                    kotlin.math.abs(now - elapsedRealtime - previousBootWallClock) > 60_000)
+        }
 
         if (deviceRebooted) {
             log.i { "Device was rebooted, recalculating times" }
             // Recalculate times based on wall-clock
             val remainingTime = persistedState.endTimeWallClock - now
             val newEndTime = elapsedRealtime + remainingTime
-            val duration = persistedState.endTime - persistedState.startTime
-            val newStartTime = newEndTime - duration
-
-            val timeSinceSave = now - persistedState.savedAtWallClock
+            // Translate the entire old time axis to the new boot. Keep the
+            // pause timestamp as well, so resume deducts time spent paused
+            // across the reboot rather than crediting it as focus time.
+            val shift = newEndTime - persistedState.endTime
             val runtime = persistedState.toRuntimeState()
-            val newLastStartTime =
-                if (runtime.state == TimerState.PAUSED) {
-                    0
-                } else {
-                    (elapsedRealtime - timeSinceSave).coerceAtLeast(0)
-                }
-
             updateTimerData(
-                TimerRuntimeState(
-                    state = runtime.state,
-                    type = runtime.type,
-                    startTime = newStartTime,
-                    lastStartTime = newLastStartTime,
+                runtime.copy(
+                    startTime = runtime.startTime + shift,
+                    lastStartTime = runtime.lastStartTime + shift,
                     endTime = newEndTime,
-                    timeSpentPaused = runtime.timeSpentPaused,
-                    timeAtPause = runtime.timeAtPause,
-                    lastPauseTime = 0,
+                    lastPauseTime = if (runtime.lastPauseTime == 0L) {
+                        0
+                    } else {
+                        (runtime.lastPauseTime + shift).let { if (it == 0L) -1L else it }
+                    },
                 ),
             )
             log.i { "Timer state restored after reboot" }

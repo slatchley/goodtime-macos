@@ -18,7 +18,9 @@
 package com.apps.adrcotfas.goodtime.data.model
 
 import com.apps.adrcotfas.goodtime.data.model.Label.Companion.DEFAULT_LABEL_NAME
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class Session(
     val id: Long,
     val timestamp: Long, // milliseconds since epoch

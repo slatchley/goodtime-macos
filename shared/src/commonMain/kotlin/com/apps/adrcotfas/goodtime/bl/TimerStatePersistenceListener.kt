@@ -76,6 +76,7 @@ class TimerStatePersistenceListener(
                 runtime = runtimeState,
                 savedAtWallClock = now,
                 endTimeWallClock = now - elapsedRealtime + runtimeState.endTime,
+                bootId = timeProvider.bootId(),
             )
 
         coroutineScope.launch {
