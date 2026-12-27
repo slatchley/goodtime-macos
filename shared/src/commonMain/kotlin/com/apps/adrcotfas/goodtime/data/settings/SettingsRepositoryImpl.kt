@@ -74,6 +74,7 @@ class SettingsRepositoryImpl(
         val backupSettingsKey = stringPreferencesKey("backupSettingsKey")
         val lastDismissedUpdateVersionCodeKey = longPreferencesKey("lastDismissedUpdateVersionCodeKey")
         val persistedTimerStateKey = stringPreferencesKey("persistedTimerStateKey")
+        val pendingTimerSessionKey = stringPreferencesKey("pendingTimerSessionKey")
     }
 
     override val settings: Flow<AppSettings> =
@@ -139,6 +140,7 @@ class SettingsRepositoryImpl(
             lastDismissedUpdateVersionCode =
             this[Keys.lastDismissedUpdateVersionCodeKey] ?: default.lastDismissedUpdateVersionCode,
             persistedTimerState = decode(Keys.persistedTimerStateKey),
+            pendingTimerSession = decode(Keys.pendingTimerSessionKey),
         )
     }
 
@@ -194,5 +196,6 @@ class SettingsRepositoryImpl(
         putJson(Keys.backupSettingsKey) { backupSettings }
         put(Keys.lastDismissedUpdateVersionCodeKey) { lastDismissedUpdateVersionCode }
         putJson(Keys.persistedTimerStateKey) { persistedTimerState }
+        putJson(Keys.pendingTimerSessionKey) { pendingTimerSession }
     }
 }

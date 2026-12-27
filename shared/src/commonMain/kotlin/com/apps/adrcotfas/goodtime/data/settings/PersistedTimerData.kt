@@ -62,12 +62,14 @@ data class PersistedTimerState(
     val lastPauseTime: Long = 0, // elapsedRealtime when last paused
     val savedAtWallClock: Long = 0, // System.currentTimeMillis() when saved
     val endTimeWallClock: Long = 0, // Wall-clock time when timer should end
+    val bootId: String? = null, // Optional; older installations lack this field.
 ) {
     companion object {
         fun from(
             runtime: TimerRuntimeState,
             savedAtWallClock: Long,
             endTimeWallClock: Long,
+            bootId: String? = null,
         ) = PersistedTimerState(
             state = runtime.state.ordinal,
             type = runtime.type.ordinal,
@@ -79,6 +81,7 @@ data class PersistedTimerState(
             lastPauseTime = runtime.lastPauseTime,
             savedAtWallClock = savedAtWallClock,
             endTimeWallClock = endTimeWallClock,
+            bootId = bootId,
         )
     }
 

@@ -44,6 +44,9 @@ class TimerStateRestorationTest {
     fun setup() {
         settingsRepo = FakeSettingsRepository()
         restored = null
+        timeProvider.bootIdentity = null
+        timeProvider.wallClock = null
+        timeProvider.elapsedRealtime = 0
     }
 
     private fun restoration() = TimerStateRestoration(
@@ -120,5 +123,72 @@ class TimerStateRestorationTest {
         assertEquals(35_000 - 100_000, result.startTime)
         assertEquals(TimerState.RUNNING, result.state)
         assertEquals(TimerType.FOCUS, result.type)
+    }
+
+    @Test
+    fun `detect reboot even when current uptime exceeds the original start`() = runTest(testDispatcher) {
+        val persisted = runningState(10_000, 100_000, 1_010_000, 1_100_000).copy(bootId = "old")
+        settingsRepo.update { it.copy(persistedTimerState = persisted) }
+        timeProvider.bootIdentity = "new"
+        timeProvider.elapsedRealtime = 80_000
+        timeProvider.wallClock = 1_200_000
+
+        restoration().restoreTimerState { restored = it }
+
+        val result = assertNotNull(restored)
+        assertEquals(-20_000L, result.endTime)
+        assertEquals(90_000L, result.endTime - result.startTime)
+    }
+
+    @Test
+    fun `same boot ignores wall clock changes`() = runTest(testDispatcher) {
+        val persisted = runningState(10_000, 100_000, 1_010_000, 1_100_000).copy(bootId = "same")
+        settingsRepo.update { it.copy(persistedTimerState = persisted) }
+        timeProvider.bootIdentity = "same"
+        timeProvider.elapsedRealtime = 30_000
+        timeProvider.wallClock = 5_000_000
+
+        restoration().restoreTimerState { restored = it }
+
+        assertEquals(persisted.toRuntimeState(), restored)
+    }
+
+    @Test
+    fun `paused countdown preserves pause bookkeeping across reboot`() = runTest(testDispatcher) {
+        // 25-minute countdown paused after ten minutes of focus.
+        val persisted = runningState(100_000, 1_600_000, 1_700_000, 2_600_000).copy(
+            state = TimerState.PAUSED.ordinal,
+            lastPauseTime = 700_000,
+            timeAtPause = 900_000,
+            bootId = "old",
+        )
+        settingsRepo.update { it.copy(persistedTimerState = persisted) }
+        timeProvider.bootIdentity = "new"
+        timeProvider.elapsedRealtime = 80_000
+        timeProvider.wallClock = 3_700_000
+
+        restoration().restoreTimerState { restored = it }
+
+        val result = assertNotNull(restored)
+        assertEquals(TimerState.PAUSED, result.state)
+        assertEquals(900_000L, result.timeAtPause)
+        val resumed = result.copy(
+            endTime = timeProvider.elapsedRealtime + result.timeAtPause,
+            timeSpentPaused = result.timeSpentPaused + timeProvider.elapsedRealtime - result.lastPauseTime,
+        )
+        assertEquals(25L, FinishedSessionFactory.durationMinutes(resumed))
+    }
+
+    @Test
+    fun `legacy Mac checkpoint uses boot wall time as a fallback`() = runTest(testDispatcher) {
+        val persisted = runningState(10_000, 100_000, 1_010_000, 1_100_000)
+        settingsRepo.update { it.copy(persistedTimerState = persisted) }
+        timeProvider.bootIdentity = "new"
+        timeProvider.elapsedRealtime = 80_000
+        timeProvider.wallClock = 1_200_000
+
+        restoration().restoreTimerState { restored = it }
+
+        assertEquals(-20_000L, assertNotNull(restored).endTime)
     }
 }

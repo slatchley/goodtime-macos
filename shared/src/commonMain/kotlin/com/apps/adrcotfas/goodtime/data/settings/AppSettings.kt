@@ -18,6 +18,7 @@
 package com.apps.adrcotfas.goodtime.data.settings
 
 import com.apps.adrcotfas.goodtime.data.model.Label
+import com.apps.adrcotfas.goodtime.data.model.Session
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.isoDayNumber
@@ -63,6 +64,7 @@ data class AppSettings(
     /** The version code of the last dismissed update, or 0 if no update has been dismissed */
     val lastDismissedUpdateVersionCode: Long = 0,
     val persistedTimerState: PersistedTimerState? = null,
+    val pendingTimerSession: Session? = null,
     val dndOwnedByApp: Boolean = false,
 )
 

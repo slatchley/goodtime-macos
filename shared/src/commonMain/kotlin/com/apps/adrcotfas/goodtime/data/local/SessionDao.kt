@@ -31,6 +31,10 @@ interface SessionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(session: LocalSession): Long
 
+    // Desktop completion journal reserves negative IDs; regular auto-generated IDs stay positive.
+    @Query("SELECT MIN(0, COALESCE(MIN(id), 0)) - 1 FROM localSession")
+    suspend fun nextJournalId(): Long
+
     // TODO: should use Upsert here
     @Query(
         """

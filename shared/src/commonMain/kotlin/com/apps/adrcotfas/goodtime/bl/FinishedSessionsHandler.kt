@@ -30,6 +30,7 @@ class FinishedSessionsHandler(
     private val repo: LocalDataRepository,
     private val settingsRepo: SettingsRepository,
     private val log: Logger,
+    private val journalSession: ((Session) -> Unit)? = null,
 ) {
     fun updateLastFinishedSessionNotes(notes: String) {
         log.v { "Updating the notes" }
@@ -69,6 +70,10 @@ class FinishedSessionsHandler(
 
     fun saveSession(session: Session) {
         log.i { "Saving session to stats: $session" }
+        journalSession?.let {
+            it(session)
+            return
+        }
         coroutineScope.launch {
             val id = repo.insertSession(session)
             log.v { "Inserted session with id: $id" }
