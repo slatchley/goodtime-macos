@@ -28,13 +28,17 @@ import kotlinx.coroutines.flow.map
 
 class FakeSessionDao : SessionDao {
     private val sessions = MutableStateFlow<List<LocalSession>>(emptyList())
+    private var lastGeneratedId = 0L
 
     override suspend fun insert(session: LocalSession): Long {
-        // mimic Room's autoGenerate: id 0 means "generate"; explicit ids are kept
-        val id = if (session.id == 0L) (sessions.value.maxOfOrNull { it.id } ?: 0L) + 1 else session.id
-        sessions.value += session.copy(id = id)
+        // Mirror Room's AUTOINCREMENT and REPLACE semantics, including negative journal IDs.
+        val id = if (session.id == 0L) lastGeneratedId + 1 else session.id
+        lastGeneratedId = maxOf(lastGeneratedId, id)
+        sessions.value = sessions.value.filterNot { it.id == id } + session.copy(id = id)
         return id
     }
+
+    override suspend fun nextJournalId(): Long = minOf(0L, sessions.value.minOfOrNull { it.id } ?: 0L) - 1L
 
     override suspend fun update(
         newTimestamp: Long,

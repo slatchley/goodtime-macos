@@ -18,9 +18,12 @@
 package com.apps.adrcotfas.goodtime.bl
 
 import com.apps.adrcotfas.goodtime.data.model.Session
+import com.apps.adrcotfas.goodtime.data.model.toLocal
 import com.apps.adrcotfas.goodtime.data.settings.PersistedTimerState
+import com.apps.adrcotfas.goodtime.fakes.FakeSessionDao
 import com.apps.adrcotfas.goodtime.fakes.FakeSettingsRepository
 import com.apps.adrcotfas.goodtime.fakes.FakeTimeProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -118,5 +121,23 @@ class TimerCompletionJournalTest {
         assertEquals("boot", state.bootId)
         assertEquals(1, rows.size)
         assertNull(settings.settings.value.pendingTimerSession)
+    }
+
+    @Test
+    fun `journal replay replaces its negative ID and generated IDs remain positive`() = runTest {
+        val dao = FakeSessionDao()
+        val journalId = dao.nextJournalId()
+        assertEquals(-1L, journalId)
+
+        val row = session.copy(id = journalId).toLocal()
+        dao.insert(row)
+        dao.insert(row.copy(notes = "replayed"))
+
+        assertEquals(listOf(row.copy(notes = "replayed")), dao.selectAll().first())
+        assertEquals(-2L, dao.nextJournalId())
+        assertEquals(1L, dao.insert(session.toLocal()))
+        dao.delete(listOf(1L))
+        assertEquals(2L, dao.insert(session.toLocal()))
+        assertEquals(-2L, dao.nextJournalId())
     }
 }
