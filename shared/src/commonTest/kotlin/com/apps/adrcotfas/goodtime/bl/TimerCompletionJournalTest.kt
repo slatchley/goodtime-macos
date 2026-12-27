@@ -40,8 +40,7 @@ class TimerCompletionJournalTest {
     )
     private val session = Session.create(1_500_000, 25, 0, "project", true)
 
-    private fun journal(insert: suspend (Session) -> Unit = { rows[it.id] = it }) =
-        TimerCompletionJournal(settings, { minOf(0L, rows.keys.minOrNull() ?: 0L) - 1 }, insert)
+    private fun journal(insert: suspend (Session) -> Unit = { rows[it.id] = it }) = TimerCompletionJournal(settings, { minOf(0L, rows.keys.minOrNull() ?: 0L) - 1 }, insert)
 
     @Test
     fun `crash before Room insert leaves the completed state and pending session recoverable`() = runTest {

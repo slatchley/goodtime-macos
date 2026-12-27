@@ -54,8 +54,10 @@ class TimerStateRestoration(
             val previousBootWallClock = persistedState.endTimeWallClock - persistedState.endTime
             // Best-effort fallback for legacy Mac checkpoints without a boot ID.
             elapsedRealtime < persistedState.startTime ||
-                (bootId != null && previousBootWallClock > 0 &&
-                    kotlin.math.abs(now - elapsedRealtime - previousBootWallClock) > 60_000)
+                (
+                    bootId != null && previousBootWallClock > 0 &&
+                        kotlin.math.abs(now - elapsedRealtime - previousBootWallClock) > 60_000
+                    )
         }
 
         if (deviceRebooted) {
